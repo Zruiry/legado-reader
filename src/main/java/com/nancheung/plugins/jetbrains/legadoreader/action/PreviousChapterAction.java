@@ -15,6 +15,6 @@ public class PreviousChapterAction extends AnAction {
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
-        CommandBus.getInstance().dispatchAsync(Command.of(CommandType.PREVIOUS_CHAPTER));
+        CommandBus.getInstance().dispatchAsync(Command.of(e.getProject(), CommandType.PREVIOUS_CHAPTER));
     }
 }

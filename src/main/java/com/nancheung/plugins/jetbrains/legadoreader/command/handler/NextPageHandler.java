@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.command.handler;
 
+import com.intellij.openapi.project.Project;
 import com.nancheung.plugins.jetbrains.legadoreader.command.Command;
 import com.nancheung.plugins.jetbrains.legadoreader.command.CommandBus;
 import com.nancheung.plugins.jetbrains.legadoreader.command.CommandType;
@@ -13,6 +14,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 下一页指令处理器
  * 处理页内翻页，到达最后一页时自动触发下一章
+ * <p>
+ * 分页器按窗口与阅读视图隔离，指令必须携带 project 才能定位到正确的分页结果
  *
  * @author NanCheung
  */
@@ -26,7 +29,14 @@ public class NextPageHandler implements CommandHandler<CommandPayload> {
 
     @Override
     public void handle(Command command) {
-        PaginationManager paginationManager = PaginationManager.getInstance();
+        Project project = command.project();
+        if (project == null || project.isDisposed()) {
+            log.warn("翻页指令缺少窗口上下文，忽略");
+            return;
+        }
+
+        IPaginationManager paginationManager = PaginationManager.getInstance(project)
+                .forMode(PaginationManager.activeMode());
         EventPublisher publisher = EventPublisher.getInstance();
 
         IPaginationManager.PageData currentPage = paginationManager.getCurrentPage();
@@ -45,8 +55,10 @@ public class NextPageHandler implements CommandHandler<CommandPayload> {
 
             if (nextPage != null) {
                 publisher.publish(PaginationEvent.pageChanged(
+                        project,
                         nextPage.pageIndex() + 1,
                         totalPages,
+                        nextPage.startOffset(),
                         nextPage.content()
                 ));
                 log.debug("翻到下一页: {}/{}", nextPage.pageIndex() + 1, totalPages);
@@ -55,7 +67,7 @@ public class NextPageHandler implements CommandHandler<CommandPayload> {
         } else {
             // 最后一页，触发下一章
             log.debug("已经是最后一页，切换到下一章");
-            CommandBus.getInstance().dispatch(Command.of(CommandType.NEXT_CHAPTER));
+            CommandBus.getInstance().dispatch(Command.of(project, CommandType.NEXT_CHAPTER));
         }
     }
 }

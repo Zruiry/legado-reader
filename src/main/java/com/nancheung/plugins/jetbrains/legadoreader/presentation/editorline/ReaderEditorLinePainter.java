@@ -27,27 +27,37 @@ import java.util.Collections;
 @Slf4j
 public class ReaderEditorLinePainter extends EditorLinePainter {
 
-    /**
-     * 缓存 Editor 实例，避免高频调用 getSelectedTextEditor()
-     */
-    private Editor cachedEditor;
-    private long lastEditorCheckTime;
-    private static final long EDITOR_CACHE_DURATION_MS = 1000; // 缓存 1 秒
-
     @Override
     public @Nullable Collection<LineExtensionInfo> getLineExtensions(
             @NotNull Project project,
             @NotNull VirtualFile file,
             int lineNumber) {
+        try {
+            return buildLineExtensions(project, lineNumber);
+        } catch (Exception e) {
+            // 绘制器抛出的异常会被平台记为 ERROR 级并弹「IDE Fatal Errors」，这里降级为不显示
+            log.warn("行内阅读渲染失败", e);
+            return null;
+        }
+    }
 
+    /**
+     * 构建行尾展示内容
+     * 取不到分页或编辑器时返回 null，表示本行不显示
+     */
+    @Nullable
+    private Collection<LineExtensionInfo> buildLineExtensions(@NotNull Project project, int lineNumber) {
         // 判断是否启用了行内阅读
-        if (!PluginSettingsStorage.getInstance().getState().enableShowBodyInLine) {
+        if (!Boolean.TRUE.equals(PluginSettingsStorage.getInstance().getState().enableShowBodyInLine)) {
             return null;
         }
 
-        // 获取当前编辑器（使用缓存优化性能）
-        Editor editor = getCachedEditor(project);
-        if (editor == null) {
+        // 每次都用调用方传入的 project 重新取编辑器，不缓存，避免窗口间串用已销毁的编辑器
+        if (project.isDisposed()) {
+            return null;
+        }
+        Editor editor = FileEditorManager.getInstance(project).getSelectedTextEditor();
+        if (editor == null || editor.isDisposed()) {
             return null;
         }
 
@@ -57,12 +67,14 @@ public class ReaderEditorLinePainter extends EditorLinePainter {
             return null;
         }
 
-        // 获取当前页数据
-        PaginationManager paginationManager = PaginationManager.getInstance();
+        // 获取当前窗口行内阅读的分页结果
+        IPaginationManager paginationManager = PaginationManager.getInstance(project)
+                .forMode(PaginationManager.Mode.EDITOR_LINE);
         IPaginationManager.PageData currentPageData = paginationManager.getCurrentPage();
 
         if (currentPageData == null) {
-            // 没有阅读内容时不显示
+            // 本窗口在章节加载时可能还没有打开的编辑器，这里惰性补建，避免一直空白
+            EditorLineReaderService.getInstance().ensurePagination(project);
             return null;
         }
 
@@ -76,26 +88,5 @@ public class ReaderEditorLinePainter extends EditorLinePainter {
         textAttributes.setFontType(Font.ITALIC);
 
         return Collections.singleton(new LineExtensionInfo(displayText, textAttributes));
-
-
-    }
-
-    /**
-     * 获取缓存的编辑器实例
-     * 避免每次渲染都调用 getSelectedTextEditor()，提升性能
-     *
-     * @param project 当前项目
-     * @return 编辑器实例，如果没有则返回 null
-     */
-    private Editor getCachedEditor(Project project) {
-        long now = System.currentTimeMillis();
-
-        // 如果缓存过期或未初始化，重新获取
-        if (cachedEditor == null || now - lastEditorCheckTime > EDITOR_CACHE_DURATION_MS) {
-            cachedEditor = FileEditorManager.getInstance(project).getSelectedTextEditor();
-            lastEditorCheckTime = now;
-        }
-
-        return cachedEditor;
     }
 }

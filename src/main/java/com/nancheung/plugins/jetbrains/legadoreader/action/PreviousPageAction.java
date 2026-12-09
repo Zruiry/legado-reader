@@ -19,7 +19,7 @@ public class PreviousPageAction extends AnAction {
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
-        CommandBus.getInstance().dispatchAsync(Command.of(CommandType.PREVIOUS_PAGE));
+        CommandBus.getInstance().dispatchAsync(Command.of(e.getProject(), CommandType.PREVIOUS_PAGE));
         log.debug("翻到上一页");
     }
 

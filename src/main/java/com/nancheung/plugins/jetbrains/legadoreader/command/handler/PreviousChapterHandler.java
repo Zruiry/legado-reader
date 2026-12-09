@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.command.handler;
 
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.nancheung.plugins.jetbrains.legadoreader.api.ApiUtil;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookChapterDTO;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookDTO;
@@ -11,7 +12,9 @@ import com.nancheung.plugins.jetbrains.legadoreader.event.ReadingEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSession;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSessionState;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ChapterCacheService;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingSessionStateMachine;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ReplaceRuleService;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.PluginSettingsStorage;
 import lombok.extern.slf4j.Slf4j;
 
@@ -46,8 +49,8 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
         }
 
         int currentIndex = sessionManager.getCurrentChapterIndex();
-
-        if (currentIndex <= 0) {
+        List<BookChapterDTO> chapters = session.chapters();
+        if (chapters == null || currentIndex <= 0) {
             log.warn("已经是第一章");
             return;
         }
@@ -74,6 +77,7 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
 
         // 5. 发布加载开始事件
         publisher.publish(ReadingEvent.chapterLoading(
+                command.project(),
                 command.id(),
                 book,
                 tempChapter,
@@ -83,9 +87,11 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
         // 6. 异步加载数据
         CompletableFuture.runAsync(() -> {
             try {
-                List<BookChapterDTO> chapters = sessionManager.getChapters();
                 BookChapterDTO chapter = chapters.get(prevIndex);
-                String content = ApiUtil.getBookContent(book.getBookUrl(), prevIndex);
+                // 缓存保留原文，净化在渲染前进行，规则变更可即时生效
+                String content = ReplaceRuleService.getInstance().apply(
+                        ChapterCacheService.getInstance()
+                                .getOrLoad(book.getBookUrl(), prevIndex, ApiUtil::getBookContent));
 
                 // 更新会话
                 sessionManager.previousChapter();
@@ -96,6 +102,7 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
 
                 // 发布成功事件
                 publisher.publish(ReadingEvent.chapterLoaded(
+                        command.project(),
                         command.id(),
                         book,
                         chapter,
@@ -106,7 +113,9 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
 
                 log.info("切换到上一章成功：{}", chapter.getTitle());
 
-                // 异步同步进度
+                // 预取前一章并异步同步进度
+                ChapterCacheService.getInstance()
+                        .prefetch(book.getBookUrl(), prevIndex - 1, chapters.size(), ApiUtil::getBookContent);
                 syncProgressAsync(book, prevIndex, chapter.getTitle(), 0);
 
             } catch (Exception e) {
@@ -115,6 +124,7 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
                 stateMachine.transition(ReadingSessionState.READING);
 
                 publisher.publish(ReadingEvent.chapterLoadFailed(
+                        command.project(),
                         command.id(),
                         book,
                         tempChapter,
@@ -123,10 +133,11 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
                 ));
 
                 if (Boolean.TRUE.equals(PluginSettingsStorage.getInstance().getState().enableErrorLog)) {
-                    log.error("切换到上一章失败", e);
+                    // 使用 warn 级：error 级会被平台当作插件缺陷上报给 JetBrains
+                    log.warn("切换到上一章失败", e);
                 }
             }
-        });
+        }, AppExecutorUtil.getAppExecutorService());
     }
 
     private void syncProgressAsync(BookDTO book, int chapterIndex, String chapterTitle, int position) {
@@ -137,6 +148,6 @@ public class PreviousChapterHandler implements CommandHandler<CommandPayload> {
             } catch (Exception e) {
                 log.warn("同步阅读进度失败", e);
             }
-        });
+        }, AppExecutorUtil.getAppExecutorService());
     }
 }

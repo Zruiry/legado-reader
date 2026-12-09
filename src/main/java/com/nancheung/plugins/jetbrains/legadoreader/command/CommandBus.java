@@ -2,6 +2,7 @@ package com.nancheung.plugins.jetbrains.legadoreader.command;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.nancheung.plugins.jetbrains.legadoreader.command.handler.CommandHandler;
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,12 +42,15 @@ public final class CommandBus {
      * @param command 指令对象
      */
     public void dispatch(Command command) {
+        // 首次分发时兜底初始化，避免任何情况下出现「未找到处理器」
+        CommandHandlerInitializer.initializeHandlers();
+
         log.info("收到指令: type={}, id={}", command.type(), command.id());
 
         registry.getHandler(command.type()).ifPresentOrElse(
                 handler -> executeHandler(command, handler),
                 () -> {
-                    log.error("未找到指令处理器: {}", command.type());
+                    log.warn("未找到指令处理器: {}", command.type());
                 }
         );
     }
@@ -58,7 +62,7 @@ public final class CommandBus {
      * @param command 指令对象
      */
     public void dispatchAsync(Command command) {
-        CompletableFuture.runAsync(() -> dispatch(command));
+        CompletableFuture.runAsync(() -> dispatch(command), AppExecutorUtil.getAppExecutorService());
     }
 
     /**
@@ -77,8 +81,9 @@ public final class CommandBus {
             handler.handle(command);
 
         } catch (Exception e) {
-            // 4. 如果处理器直接抛出异常，记录错误日志
-            log.error("指令执行失败: type={}", command.type(), e);
+            // 4. 如果处理器直接抛出异常，记录警告日志
+            // 使用 warn 级：error 级会被平台当作插件缺陷上报给 JetBrains
+            log.warn("指令执行失败: type={}", command.type(), e);
         }
     }
 }

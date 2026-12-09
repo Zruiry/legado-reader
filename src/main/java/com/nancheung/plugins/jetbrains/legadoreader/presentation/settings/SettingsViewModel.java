@@ -31,8 +31,17 @@ public final class SettingsViewModel {
     private int fontSize;
     private Color fontColor;
     private double lineHeight;
+    private Color backgroundColor;
+    private int paragraphSpacing;
+    private int firstLineIndent;
+    private String alignment;
+    private boolean hideChapterTitle;
+    private boolean enableBodyImage;
     private boolean enableErrorLog;
     private boolean enableInLineMode;
+    private int inlineCharsPerLine;
+    private boolean enableReplaceRule;
+    private boolean enableWindowSync;
     private final List<CustomParamEntry> customParams = new ArrayList<>();
 
     // 验证器
@@ -54,8 +63,19 @@ public final class SettingsViewModel {
         this.fontSize = state.textBodyFont.getSize();
         this.fontColor = state.textBodyFontColor;
         this.lineHeight = state.textBodyLineHeight;
+        this.backgroundColor = state.textBodyBackgroundColor;
+        this.paragraphSpacing = state.textBodyParagraphSpacing == null ? 0 : state.textBodyParagraphSpacing;
+        this.firstLineIndent = state.textBodyFirstLineIndent == null ? 0 : state.textBodyFirstLineIndent;
+        this.alignment = state.textBodyAlignment == null
+                ? PluginSettingsStorage.TextAlignment.LEFT.name()
+                : state.textBodyAlignment;
+        this.hideChapterTitle = Boolean.TRUE.equals(state.hideChapterTitle);
+        this.enableBodyImage = PluginSettingsStorage.showBodyImage(state);
         this.enableErrorLog = Boolean.TRUE.equals(state.enableErrorLog);
         this.enableInLineMode = Boolean.TRUE.equals(state.enableShowBodyInLine);
+        this.inlineCharsPerLine = PluginSettingsStorage.inlineCharsPerLine(state);
+        this.enableReplaceRule = Boolean.TRUE.equals(state.enableReplaceRule);
+        this.enableWindowSync = PluginSettingsStorage.windowSyncEnabled(state);
 
         // 深拷贝参数列表
         this.customParams.clear();
@@ -76,8 +96,17 @@ public final class SettingsViewModel {
         state.textBodyFont = new Font(fontName, Font.PLAIN, fontSize);
         state.textBodyFontColor = new JBColor(fontColor, fontColor);
         state.textBodyLineHeight = lineHeight;
+        state.textBodyBackgroundColor = backgroundColor == null ? null : new JBColor(backgroundColor, backgroundColor);
+        state.textBodyParagraphSpacing = paragraphSpacing;
+        state.textBodyFirstLineIndent = firstLineIndent;
+        state.textBodyAlignment = alignment;
+        state.hideChapterTitle = hideChapterTitle;
+        state.enableBodyImage = enableBodyImage;
         state.enableErrorLog = enableErrorLog;
         state.enableShowBodyInLine = enableInLineMode;
+        state.inlineCharsPerLine = inlineCharsPerLine;
+        state.enableReplaceRule = enableReplaceRule;
+        state.enableWindowSync = enableWindowSync;
 
         state.apiCustomParams = customParams.stream()
                 .map(e -> new PluginSettingsStorage.CustomParam(e.name(), e.value()))
@@ -104,8 +133,17 @@ public final class SettingsViewModel {
                 || fontSize != state.textBodyFont.getSize()
                 || !Objects.equals(fontColor, state.textBodyFontColor)
                 || !Objects.equals(lineHeight, state.textBodyLineHeight)
+                || !Objects.equals(backgroundColor, state.textBodyBackgroundColor)
+                || paragraphSpacing != (state.textBodyParagraphSpacing == null ? 0 : state.textBodyParagraphSpacing)
+                || firstLineIndent != (state.textBodyFirstLineIndent == null ? 0 : state.textBodyFirstLineIndent)
+                || !Objects.equals(alignment, state.textBodyAlignment)
+                || hideChapterTitle != Boolean.TRUE.equals(state.hideChapterTitle)
+                || enableBodyImage != PluginSettingsStorage.showBodyImage(state)
                 || enableErrorLog != Boolean.TRUE.equals(state.enableErrorLog)
                 || enableInLineMode != Boolean.TRUE.equals(state.enableShowBodyInLine)
+                || inlineCharsPerLine != PluginSettingsStorage.inlineCharsPerLine(state)
+                || enableReplaceRule != Boolean.TRUE.equals(state.enableReplaceRule)
+                || enableWindowSync != PluginSettingsStorage.windowSyncEnabled(state)
                 || !customParamsEquals(state.apiCustomParams);
     }
 
@@ -151,5 +189,28 @@ public final class SettingsViewModel {
         this.customParams.clear();
         this.customParams.addAll(customParams);
         notifyValidationListeners(validator.validateCustomParams(customParams));
+    }
+
+    /**
+     * 重置为默认值（不清空自定义参数，避免误删用户配置）
+     */
+    public void resetToDefaults() {
+        PluginSettingsStorage.State defaults = new PluginSettingsStorage.State();
+
+        this.fontName = defaults.textBodyFont.getFontName();
+        this.fontSize = defaults.textBodyFont.getSize();
+        this.fontColor = defaults.textBodyFontColor;
+        this.lineHeight = defaults.textBodyLineHeight;
+        this.backgroundColor = defaults.textBodyBackgroundColor;
+        this.paragraphSpacing = defaults.textBodyParagraphSpacing;
+        this.firstLineIndent = defaults.textBodyFirstLineIndent;
+        this.alignment = defaults.textBodyAlignment;
+        this.hideChapterTitle = Boolean.TRUE.equals(defaults.hideChapterTitle);
+        this.enableBodyImage = PluginSettingsStorage.showBodyImage(defaults);
+        this.enableErrorLog = Boolean.TRUE.equals(defaults.enableErrorLog);
+        this.enableInLineMode = Boolean.TRUE.equals(defaults.enableShowBodyInLine);
+        this.inlineCharsPerLine = PluginSettingsStorage.inlineCharsPerLine(defaults);
+        this.enableReplaceRule = Boolean.TRUE.equals(defaults.enableReplaceRule);
+        this.enableWindowSync = PluginSettingsStorage.windowSyncEnabled(defaults);
     }
 }

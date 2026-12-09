@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.command.handler;
 
+import com.intellij.util.concurrency.AppExecutorUtil;
 import com.nancheung.plugins.jetbrains.legadoreader.api.ApiUtil;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookChapterDTO;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookDTO;
@@ -11,6 +12,8 @@ import com.nancheung.plugins.jetbrains.legadoreader.event.ReadingEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSession;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSessionState;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ChapterCacheService;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ContentPreparer;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingSessionStateMachine;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.PluginSettingsStorage;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +64,7 @@ public class SelectBookHandler implements CommandHandler<SelectBookPayload> {
         BookChapterDTO tempChapter = new BookChapterDTO();
         tempChapter.setIndex(chapterIndex);
         publisher.publish(ReadingEvent.chapterLoading(
+                command.project(),
                 command.id(),
                 book,
                 tempChapter,
@@ -74,25 +78,29 @@ public class SelectBookHandler implements CommandHandler<SelectBookPayload> {
                 List<BookChapterDTO> chapters = ApiUtil.getChapterList(book.getBookUrl());
 
                 // 边界检查
-                if (chapterIndex < 0 || chapterIndex >= chapters.size()) {
+                if (chapters == null || chapterIndex < 0 || chapterIndex >= chapters.size()) {
                     throw new IllegalArgumentException("章节索引越界: " + chapterIndex);
                 }
 
                 BookChapterDTO chapter = chapters.get(chapterIndex);
 
-                // 获取章节内容
-                String content = ApiUtil.getBookContent(book.getBookUrl(), chapterIndex);
+                // 缓存保留原文，净化与整理在渲染前进行，设置变更可即时生效
+                // 整理必须早于分页：内联 SVG 装饰图标的 base64 会被分页当成正文
+                String content = ContentPreparer.prepare(
+                        ChapterCacheService.getInstance()
+                                .getOrLoad(book.getBookUrl(), chapterIndex, ApiUtil::getBookContent));
 
                 // 创建并设置会话
-                ReadingSession session = new ReadingSession(book, chapters, chapterIndex, content);
+                ReadingSession session = new ReadingSession(book, chapters, chapterIndex, content, 0);
                 ReadingSessionManager.getInstance().setSession(session);
 
                 // 状态转换到阅读中
                 stateMachine.transition(ReadingSessionState.READING);
 
                 // 发布加载成功事件
-                int position = (chapterIndex == book.getDurChapterIndex()) ? book.getDurChapterPos() : 0;
+                int position = resumePosition(book, chapterIndex, content);
                 publisher.publish(ReadingEvent.chapterLoaded(
+                        command.project(),
                         command.id(),
                         book,
                         chapter,
@@ -103,7 +111,9 @@ public class SelectBookHandler implements CommandHandler<SelectBookPayload> {
 
                 log.info("章节加载成功: {}", chapter.getTitle());
 
-                // 异步同步进度
+                // 预取下一章并异步同步进度
+                ChapterCacheService.getInstance()
+                        .prefetch(book.getBookUrl(), chapterIndex + 1, chapters.size(), ApiUtil::getBookContent);
                 syncProgressAsync(book, chapterIndex, chapter.getTitle(), position);
 
             } catch (Exception e) {
@@ -111,21 +121,47 @@ public class SelectBookHandler implements CommandHandler<SelectBookPayload> {
                 stateMachine.transition(ReadingSessionState.ERROR);
 
                 // 发布加载失败事件
-                BookChapterDTO failedChapter = new BookChapterDTO();
-                failedChapter.setIndex(chapterIndex);
                 publisher.publish(ReadingEvent.chapterLoadFailed(
+                        command.project(),
                         command.id(),
                         book,
-                        failedChapter,
+                        tempChapter,
                         e,
                         ReadingEvent.Direction.JUMP
                 ));
 
                 if (Boolean.TRUE.equals(PluginSettingsStorage.getInstance().getState().enableErrorLog)) {
-                    log.error("章节加载失败", e);
+                    // 使用 warn 级：error 级会被平台当作插件缺陷上报给 JetBrains
+                    log.warn("章节加载失败", e);
                 }
             }
-        });
+        }, AppExecutorUtil.getAppExecutorService());
+    }
+
+    /**
+     * 计算续读位置
+     * <p>
+     * 服务端保存的偏移基于它自己返回的原文，而插件正文经过替换规则与图片标记整理后长度会变，
+     * 两者基准可能不同。偏移超出当前正文长度说明基准不一致，按章首处理，
+     * 否则会被当作末页直接跳到章尾。
+     *
+     * @return 正文内的字符偏移
+     */
+    private static int resumePosition(BookDTO book, int chapterIndex, String content) {
+        if (chapterIndex != book.getDurChapterIndex() || book.getDurChapterPos() == null) {
+            return 0;
+        }
+
+        int saved = book.getDurChapterPos();
+        int length = content == null ? 0 : content.length();
+        if (saved <= 0 || saved > length) {
+            if (saved > length) {
+                log.info("服务端进度偏移超出当前正文长度，按章首处理: saved={}, length={}", saved, length);
+            }
+            return 0;
+        }
+
+        return saved;
     }
 
     private void syncProgressAsync(BookDTO book, int chapterIndex, String chapterTitle, int position) {
@@ -136,6 +172,6 @@ public class SelectBookHandler implements CommandHandler<SelectBookPayload> {
             } catch (Exception e) {
                 log.warn("同步阅读进度失败", e);
             }
-        });
+        }, AppExecutorUtil.getAppExecutorService());
     }
 }

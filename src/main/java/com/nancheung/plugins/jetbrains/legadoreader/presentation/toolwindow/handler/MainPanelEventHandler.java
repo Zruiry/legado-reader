@@ -1,52 +1,63 @@
 package com.nancheung.plugins.jetbrains.legadoreader.presentation.toolwindow.handler;
 
+import com.intellij.openapi.project.Project;
 import com.intellij.ui.JBColor;
+import com.nancheung.plugins.jetbrains.legadoreader.api.ApiException;
+import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookChapterDTO;
+import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookDTO;
+import com.nancheung.plugins.jetbrains.legadoreader.command.Command;
+import com.nancheung.plugins.jetbrains.legadoreader.command.CommandBus;
+import com.nancheung.plugins.jetbrains.legadoreader.command.CommandType;
+import com.nancheung.plugins.jetbrains.legadoreader.command.payload.SelectBookPayload;
 import com.nancheung.plugins.jetbrains.legadoreader.event.PaginationEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.event.ReadingEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.event.SettingsChangedEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSession;
 import com.nancheung.plugins.jetbrains.legadoreader.presentation.toolwindow.MainReaderPanel;
-import com.nancheung.plugins.jetbrains.legadoreader.presentation.toolwindow.panel.BookshelfPanel;
 import com.nancheung.plugins.jetbrains.legadoreader.presentation.toolwindow.panel.TextBodyPanel;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ChapterCacheService;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ContentPreparer;
 import com.nancheung.plugins.jetbrains.legadoreader.service.IPaginationManager;
+import com.nancheung.plugins.jetbrains.legadoreader.service.PaginationCoordinator;
 import com.nancheung.plugins.jetbrains.legadoreader.service.PaginationManager;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.PluginSettingsStorage;
+import com.nancheung.plugins.jetbrains.legadoreader.storage.ReadingStatsStorage;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.Nullable;
 
-import java.awt.*;
+import java.awt.Font;
+import java.util.List;
 
 /**
  * 主面板事件处理器
  * 负责处理所有 UI 事件的业务逻辑
+ * <p>
+ * 分页与光标定位全部基于字符偏移（相对章节正文），不再依赖页码,
+ * 因为页码随窗口宽度变化，无法跨窗口共享
  *
  * @author NanCheung
  */
 @Slf4j
 public class MainPanelEventHandler {
 
-    // ==================== UI 状态枚举 ====================
-    private enum UIState {
-        INITIALIZED,
-        LOADING,
-        SUCCESS,
-        FAILED
-    }
-
-    private UIState currentState = UIState.INITIALIZED;
-
     // ==================== 面板引用 ====================
+    private final Project project;
     private final MainReaderPanel mainPanel;
-    private final BookshelfPanel bookshelfPanel;
     private final TextBodyPanel textBodyPanel;
+
+    /**
+     * 最近一次加载请求，用于失败重试
+     */
+    private volatile SelectBookPayload lastRequest;
 
     // ==================== 构造函数 ====================
     public MainPanelEventHandler(
+            Project project,
             MainReaderPanel mainPanel,
-            BookshelfPanel bookshelfPanel,
             TextBodyPanel textBodyPanel) {
+        this.project = project;
         this.mainPanel = mainPanel;
-        this.bookshelfPanel = bookshelfPanel;
         this.textBodyPanel = textBodyPanel;
     }
 
@@ -66,60 +77,53 @@ public class MainPanelEventHandler {
 
     /**
      * 处理分页事件
+     * 开启多窗口同步时，其他窗口的翻页也会带动本窗口定位到同一字符偏移；
+     * 关闭时只响应本窗口发起的翻页
      */
     public void handlePaginationEvent(PaginationEvent event) {
-        // 只处理页码变更事件（PAGE_CHANGED）
         if (event.type() != PaginationEvent.PaginationEventType.PAGE_CHANGED) {
             return;
         }
 
-        // 如果正文面板不可见，跳过（用户可能在书架）
+        boolean fromThisWindow = event.belongsTo(project);
+        if (!fromThisWindow && !windowSyncEnabled()) {
+            log.debug("多窗口同步未开启，跳过其他窗口的翻页事件");
+            return;
+        }
+
         if (!textBodyPanel.isContentVisible()) {
             log.debug("正文面板不可见，跳过光标同步");
             return;
         }
 
-        // 获取当前页数据
-        PaginationManager paginationManager = PaginationManager.getInstance();
-        IPaginationManager.PageData currentPage = paginationManager.getCurrentPage();
-
-        if (currentPage == null || currentPage.startPos() < 0) {
-            log.warn("分页事件但无当前页数据或起始位置无效");
-            return;
+        // 页码依赖窗口宽度，跟随方必须按字符偏移在自己分页结果中重新定位
+        int startOffset = event.startOffset();
+        if (!fromThisWindow) {
+            IPaginationManager.PageData page = toolWindowPagination().goToOffset(startOffset);
+            if (page == null) {
+                log.debug("本窗口尚无分页数据，跳过其他窗口的翻页同步");
+                return;
+            }
+            startOffset = page.startOffset();
         }
 
-        // 获取当前阅读会话以获取标题
-        ReadingSession session = ReadingSessionManager.getInstance().getSession();
-        if (session == null || session.currentContent() == null) {
-            log.debug("无当前阅读会话，跳过光标同步");
-            return;
-        }
+        // 直接用字符偏移定位，避免经页码换算
+        int textPosition = textBodyPanel.toTextPosition(startOffset);
+        textBodyPanel.setCaretPosition(textPosition);
+        textBodyPanel.scrollToPosition(textPosition);
 
-        // 计算标题长度（标题 + 换行符）
-        String title = session.chapters().get(session.currentChapterIndex()).getTitle();
-        int titleLength = (title != null && !title.isEmpty()) ? title.length() + 1 : 0;
+        ReadingSessionManager.getInstance().setCaretOffset(startOffset);
 
-        // 计算光标位置
-        int caretPosition = titleLength + currentPage.startPos();
-
-        // 限制在有效范围内
-        String currentText = textBodyPanel.getText();
-        caretPosition = Math.min(caretPosition, currentText.length());
-
-        // 设置光标位置并滚动
-        textBodyPanel.setCaretPosition(caretPosition);
-        textBodyPanel.scrollToPosition(caretPosition);
-
-        log.debug("光标同步完成：页码 {}/{}, 光标位置 {}",
-                event.currentPage(), event.totalPages(), caretPosition);
+        log.debug("光标同步完成：页码 {}/{}, 偏移 {}，来源窗口={}",
+                event.currentPage(), event.totalPages(), startOffset,
+                fromThisWindow ? "本窗口" : "其他窗口");
     }
 
     /**
      * 处理设置变更事件
-     * 当用户在设置页面保存字体设置后，立即刷新 UI
+     * 字体或行高变化会改变每页容量，需要重排并保持阅读位置
      */
     public void handleSettingsChangedEvent(SettingsChangedEvent event) {
-        // 只处理字体设置变更
         if (event.type() != SettingsChangedEvent.SettingsChangedType.FONT_SETTINGS
                 && event.type() != SettingsChangedEvent.SettingsChangedType.ALL_SETTINGS) {
             return;
@@ -127,7 +131,6 @@ public class MainPanelEventHandler {
 
         log.info("收到设置变更事件，刷新正文面板字体样式");
 
-        // 只有在正文面板可见且有内容时才更新
         if (!textBodyPanel.isContentVisible()) {
             log.debug("正文面板不可见，跳过字体刷新");
             return;
@@ -139,17 +142,80 @@ public class MainPanelEventHandler {
             return;
         }
 
-        // 从事件中获取新设置（优先使用事件中的值，回退到存储）
         PluginSettingsStorage.State state = PluginSettingsStorage.getInstance().getState();
         JBColor fontColor = event.fontColor() != null ? event.fontColor() : state.textBodyFontColor;
         Font font = event.font() != null ? event.font() : state.textBodyFont;
         double lineHeight = event.lineHeight() != null ? event.lineHeight() : state.textBodyLineHeight;
 
-        // 更新正文面板的字体样式
         textBodyPanel.applyStyle(fontColor, font, lineHeight);
+
+        // 插图开关变化后需要按新设置重新整理正文，图片与段评数量才会立即出现或消失
+        boolean showImages = PluginSettingsStorage.showBodyImage(state);
+        boolean contentChanged = textBodyPanel.isRenderedWithBodyImages() != showImages;
+        String content = session.currentContent();
+
+        if (contentChanged) {
+            String refreshed = reprepareContent(session);
+            if (refreshed != null) {
+                content = refreshed;
+            }
+            textBodyPanel.setChapterText(chapterTitle(session), content);
+            log.info("插图显示开关变更，已重新整理正文：showImages={}", showImages);
+        }
+
+        // 内容或排版尺寸变化后重排，并按原字符偏移复位
+        PaginationCoordinator coordinator = PaginationCoordinator.getInstance(project);
+        IPaginationManager.PageData page = contentChanged
+                ? coordinator.paginateContent(content, session.caretOffset())
+                : coordinator.repaginate();
+        if (page != null) {
+            int textPosition = textBodyPanel.toTextPosition(page.startOffset());
+            textBodyPanel.setCaretPosition(textPosition);
+            textBodyPanel.scrollToPosition(textPosition);
+        }
 
         log.debug("字体样式已更新：color={}, font={}, lineHeight={}",
                 fontColor, font.getFamily() + "/" + font.getSize(), lineHeight);
+    }
+
+    /**
+     * 按当前设置重新整理当前章节内容，并写回会话供两个阅读视图共用
+     * <p>
+     * 原文仍在章节缓存里（缓存保存的是服务端原文），因此无需重新请求
+     *
+     * @return 整理后的正文；原文已不在缓存时返回 null
+     */
+    @Nullable
+    private String reprepareContent(ReadingSession session) {
+        BookDTO book = session.book();
+        int chapterIndex = session.currentChapterIndex();
+        if (book == null) {
+            return null;
+        }
+
+        String raw = ChapterCacheService.getInstance().get(book.getBookUrl(), chapterIndex);
+        if (raw == null) {
+            log.warn("章节原文不在缓存中，本次设置变更不生效，切换章节后恢复：{}", chapterIndex);
+            return null;
+        }
+
+        String prepared = ContentPreparer.prepare(raw);
+        ReadingSessionManager.getInstance().setContent(prepared);
+        return prepared;
+    }
+
+    /**
+     * 当前章节标题
+     * 会话中的章节列表可能尚未就绪，取不到时返回空串（正文仍可正常显示）
+     */
+    private static String chapterTitle(ReadingSession session) {
+        List<BookChapterDTO> chapters = session.chapters();
+        int index = session.currentChapterIndex();
+        if (chapters == null || index < 0 || index >= chapters.size()) {
+            return "";
+        }
+        String title = chapters.get(index).getTitle();
+        return title == null ? "" : title;
     }
 
     // ==================== 私有处理方法 ====================
@@ -158,17 +224,17 @@ public class MainPanelEventHandler {
      * 处理"开始加载"事件
      */
     private void handleLoadingStarted(ReadingEvent event) {
-        currentState = UIState.LOADING;
+        if (event.book() != null && event.chapter() != null && event.chapter().getIndex() != null) {
+            lastRequest = new SelectBookPayload(event.book(), event.chapter().getIndex());
+        }
 
         log.info("UI 进入加载状态: book={}, chapterIndex={}",
-                event.book().getName(), event.chapter().getIndex());
+                event.book() != null ? event.book().getName() : "?",
+                event.chapter() != null ? event.chapter().getIndex() : -1);
 
-        // 切换到正文面板并显示内容区
+        // 切换到正文面板并显示加载态
         mainPanel.showTextBodyPanel();
-        textBodyPanel.showContent();
-
-        // 设置加载提示
-        textBodyPanel.setText("加载中...");
+        textBodyPanel.showLoading();
 
         // 获取焦点
         textBodyPanel.requestTextFocus();
@@ -178,40 +244,52 @@ public class MainPanelEventHandler {
      * 处理"加载成功"事件
      */
     private void handleLoadingSuccess(ReadingEvent event) {
-        currentState = UIState.SUCCESS;
+        log.info("UI 加载成功: book={}, chapter={}", event.book().getName(), event.chapter().getTitle());
 
-        log.info("UI 加载成功: book={}, chapter={}",
-                event.book().getName(), event.chapter().getTitle());
-
-        // 设置正文内容
-        String title = event.chapter().getTitle();
-        String content = event.content();
-        textBodyPanel.setText(title + "\n" + content);
-
-        // 应用样式（在 setText 之后）
+        textBodyPanel.setChapterText(event.chapter().getTitle(), event.content());
         textBodyPanel.applyStyleFromSettings();
 
-        // 设置光标位置
-        textBodyPanel.setCaretPosition(event.chapterPosition());
+        // 章节列表就绪，刷新目录与书签并高亮当前章
+        ReadingSession session = ReadingSessionManager.getInstance().getSession();
+        if (session != null && session.chapters() != null) {
+            mainPanel.getChapterListPanel().setChapters(session.chapters(), session.currentChapterIndex());
+        }
+        mainPanel.getBookmarkListPanel().refresh();
+
+        // 按面板真实尺寸分页，并定位到事件携带的共享偏移
+        int caretOffset = Math.max(0, event.chapterPosition());
+        ReadingSessionManager.getInstance().setCaretOffset(caretOffset);
+
+        // 章节开始即计入阅读时长；重复事件只会重置计时起点，不会重复累计
+        ReadingStatsStorage.getInstance().startSession(System.currentTimeMillis());
+
+        IPaginationManager.PageData page = PaginationCoordinator.getInstance(project)
+                .paginateContent(event.content(), caretOffset);
+
+        if (page != null) {
+            int textPosition = textBodyPanel.toTextPosition(page.startOffset());
+            textBodyPanel.setCaretPosition(textPosition);
+            textBodyPanel.scrollToPosition(textPosition);
+        }
+
+        // 内容与光标都就绪后再收起加载动画，否则正文区会一直显示「正在加载」
+        textBodyPanel.showContent();
     }
 
     /**
      * 处理"加载失败"事件
      */
     private void handleLoadingFailed(ReadingEvent event) {
-        currentState = UIState.FAILED;
-
         log.warn("UI 加载失败: book={}, chapterIndex={}, error={}",
-                event.book().getName(),
-                event.chapter().getIndex(),
+                event.book() != null ? event.book().getName() : "?",
+                event.chapter() != null ? event.chapter().getIndex() : -1,
                 event.error() != null ? event.error().getMessage() : "Unknown");
 
-        // 显示错误提示
-        textBodyPanel.showError();
+        textBodyPanel.showError(buildErrorMessage(event.error()), this::retryLastRequest);
 
-        // 记录详细错误日志
         if (Boolean.TRUE.equals(PluginSettingsStorage.getInstance().getState().enableErrorLog)) {
-            log.error("章节加载失败", event.error());
+            // 使用 warn 级：error 级会被平台当作插件缺陷上报给 JetBrains
+            log.warn("章节加载失败", event.error());
         }
     }
 
@@ -219,13 +297,105 @@ public class MainPanelEventHandler {
      * 处理"会话结束"事件
      */
     private void handleSessionEnded() {
-        currentState = UIState.INITIALIZED;
         log.info("会话结束，返回书架");
 
-        // 显示书架面板
+        PaginationCoordinator.getInstance(project).reset();
+        lastRequest = null;
+
+        ReadingStatsStorage.getInstance().settle(System.currentTimeMillis());
+
+        mainPanel.getChapterListPanel().clear();
+        mainPanel.getBookmarkListPanel().refresh();
         mainPanel.showBookshelfPanel();
 
-        // 清空正文内容
+        // 会话可能在加载中被结束，同样要收起加载动画
+        textBodyPanel.showContent();
         textBodyPanel.setText("");
+    }
+
+    /**
+     * 重试最近一次加载请求
+     */
+    private void retryLastRequest() {
+        SelectBookPayload request = lastRequest;
+        if (request == null) {
+            log.debug("没有可重试的加载请求");
+            return;
+        }
+
+        log.info("重试加载章节: {}", request.chapterIndex());
+        CommandBus.getInstance().dispatchAsync(Command.of(project, CommandType.SELECT_BOOK, request));
+    }
+
+    /**
+     * 多窗口同步：把当前会话直接渲染到本窗口
+     * <p>
+     * 新建阅读面板时调用，避免其他窗口已在阅读而本窗口还停留在书架
+     *
+     * @return 是否已恢复；未开启同步或没有可恢复的会话时返回 false
+     */
+    public boolean restoreCurrentSession() {
+        if (!windowSyncEnabled()) {
+            return false;
+        }
+
+        ReadingSession session = ReadingSessionManager.getInstance().getSession();
+        if (session == null || session.book() == null || session.currentContent() == null) {
+            return false;
+        }
+
+        BookChapterDTO chapter = session.getCurrentChapter();
+        if (chapter == null) {
+            return false;
+        }
+
+        log.info("多窗口同步：恢复阅读进度到本窗口，book={}, chapterIndex={}, offset={}",
+                session.book().getName(), session.currentChapterIndex(), session.caretOffset());
+
+        mainPanel.showTextBodyPanel();
+        handleLoadingSuccess(ReadingEvent.chapterLoaded(
+                null,
+                null,
+                session.book(),
+                chapter,
+                session.currentContent(),
+                session.caretOffset(),
+                ReadingEvent.Direction.JUMP
+        ));
+        return true;
+    }
+
+    /**
+     * 是否启用多窗口阅读进度同步
+     */
+    private static boolean windowSyncEnabled() {
+        return PluginSettingsStorage.windowSyncEnabled(PluginSettingsStorage.getInstance().getState());
+    }
+
+    /**
+     * 本窗口正文面板的分页结果
+     */
+    private IPaginationManager toolWindowPagination() {
+        return PaginationManager.getInstance(project).forMode(PaginationManager.Mode.TOOL_WINDOW);
+    }
+
+    /**
+     * 从异常链中提取可读的失败原因
+     */
+    private static String buildErrorMessage(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ApiException apiException) {
+                String message = apiException.getUserMessage();
+
+                // 服务端业务失败多由书源抓取异常引起，提示换源比展示底层报错更可操作
+                if (apiException.getReason() == ApiException.Reason.SERVER_ERROR) {
+                    return message + "\n若为在线搜书打开失败，请返回搜索结果换一个书源重试。";
+                }
+                return message;
+            }
+        }
+
+        String message = error != null ? error.getMessage() : null;
+        return message != null && !message.isBlank() ? message : "加载失败，请检查阅读服务后重试。";
     }
 }

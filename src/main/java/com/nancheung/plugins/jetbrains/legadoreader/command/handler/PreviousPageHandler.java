@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.command.handler;
 
+import com.intellij.openapi.project.Project;
 import com.nancheung.plugins.jetbrains.legadoreader.command.Command;
 import com.nancheung.plugins.jetbrains.legadoreader.command.CommandBus;
 import com.nancheung.plugins.jetbrains.legadoreader.command.CommandType;
@@ -26,7 +27,14 @@ public class PreviousPageHandler implements CommandHandler<CommandPayload> {
 
     @Override
     public void handle(Command command) {
-        PaginationManager paginationManager = PaginationManager.getInstance();
+        Project project = command.project();
+        if (project == null || project.isDisposed()) {
+            log.warn("翻页指令缺少窗口上下文，忽略");
+            return;
+        }
+
+        IPaginationManager paginationManager = PaginationManager.getInstance(project)
+                .forMode(PaginationManager.activeMode());
         EventPublisher publisher = EventPublisher.getInstance();
 
         IPaginationManager.PageData currentPage = paginationManager.getCurrentPage();
@@ -45,8 +53,10 @@ public class PreviousPageHandler implements CommandHandler<CommandPayload> {
 
             if (prevPage != null) {
                 publisher.publish(PaginationEvent.pageChanged(
+                        project,
                         prevPage.pageIndex() + 1,
                         totalPages,
+                        prevPage.startOffset(),
                         prevPage.content()
                 ));
                 log.debug("翻到上一页: {}/{}", prevPage.pageIndex() + 1, totalPages);
@@ -55,7 +65,7 @@ public class PreviousPageHandler implements CommandHandler<CommandPayload> {
         } else {
             // 第一页，触发上一章
             log.debug("已经是第一页，切换到上一章");
-            CommandBus.getInstance().dispatch(Command.of(CommandType.PREVIOUS_CHAPTER));
+            CommandBus.getInstance().dispatch(Command.of(project, CommandType.PREVIOUS_CHAPTER));
         }
     }
 }

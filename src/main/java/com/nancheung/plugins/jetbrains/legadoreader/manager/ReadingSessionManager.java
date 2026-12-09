@@ -89,6 +89,27 @@ public final class ReadingSessionManager {
     }
 
     /**
+     * 更新阅读位置（章节正文内的字符偏移）
+     * 值未变化时不写入，避免多窗口同步互相触发
+     */
+    public void setCaretOffset(int offset) {
+        currentSession.updateAndGet(session -> {
+            if (session == null || session.caretOffset() == offset) {
+                return session;
+            }
+            return session.withCaretOffset(offset);
+        });
+    }
+
+    /**
+     * 获取阅读位置（章节正文内的字符偏移）
+     */
+    public int getCaretOffset() {
+        ReadingSession session = currentSession.get();
+        return session != null ? session.caretOffset() : 0;
+    }
+
+    /**
      * 获取当前章节索引
      *
      * @return 章节索引

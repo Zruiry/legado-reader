@@ -22,9 +22,13 @@
                     anchor="right" factoryClass="com.nancheung.plugins.jetbrains.legadoreader.presentation.toolwindow.MainReaderPanelFactory" icon="/META-INF/pluginIcon.svg">
         </toolWindow>
 
+        <!-- 阅读位置状态栏组件 -->
+        <statusBarWidgetFactory implementation="com.nancheung.plugins.jetbrains.legadoreader.presentation.statusbar.ReadingStatusBarWidgetFactory"
+                                id="com.nancheung.legado-reader.statusBarWidget"/>
+
         <editor.linePainter implementation="com.nancheung.plugins.jetbrains.legadoreader.presentation.editorline.ReaderEditorLinePainter"/>
 
-        <!-- 指令处理器初始化器（在插件启动时自动注册所有处理器） -->
+        <!-- 指令处理器初始化器：注册结果在 Application 级，不随 project 生命周期失效 -->
         <postStartupActivity implementation="com.nancheung.plugins.jetbrains.legadoreader.command.CommandHandlerInitializer"/>
     </extensions>
     <actions>
@@ -51,6 +55,7 @@
                 text="上一页"
                 description="阅读上一页内容">
             <mouse-shortcut keymap="$default" keystroke="control button143"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="PAGE_UP"/>
         </action>
 
         <!-- 新增：下一页 -->
@@ -59,17 +64,73 @@
                 text="下一页"
                 description="阅读下一页内容">
             <mouse-shortcut keymap="$default" keystroke="control button142"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="PAGE_DOWN"/>
         </action>
 
+        <!-- 弹出/收起章节目录 -->
+        <action id="com.nancheung.legado-reader.action.toggleChapterList"
+                class="com.nancheung.plugins.jetbrains.legadoreader.action.ToggleChapterListAction"
+                text="章节目录"
+                description="弹出/收起章节目录列表" icon="/icons/chapterList.svg">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift P"/>
+        </action>
+
+        <!-- 返回书架：正文工具栏与在线搜书工具栏共用 -->
+        <action id="com.nancheung.legado-reader.action.backBookshelf"
+                class="com.nancheung.plugins.jetbrains.legadoreader.action.BackBookshelfAction"
+                text="返回书架" description="结束当前阅读会话并返回书架列表" icon="/icons/back.svg"/>
+
         <group id="com.nancheung.legado-reader.bar.textBodyToolbar">
-            <action id="com.nancheung.legado-reader.action.backBookshelf" class="com.nancheung.plugins.jetbrains.legadoreader.action.BackBookshelfAction"
-                    text="返回书架" icon="/icons/back.svg"/>
+            <reference id="com.nancheung.legado-reader.action.backBookshelf"/>
             <separator/>
             <reference id="com.nancheung.legado-reader.action.previousChapter"/>
             <reference id="com.nancheung.legado-reader.action.nextChapter"/>
             <separator/>
+            <reference id="com.nancheung.legado-reader.action.toggleChapterList"/>
+            <action id="com.nancheung.legado-reader.action.showBookmarkList"
+                    class="com.nancheung.plugins.jetbrains.legadoreader.action.ShowBookmarkListAction"
+                    text="书签列表" description="弹出/收起书签与笔记列表" icon="/icons/bookmark.svg"/>
+            <separator/>
             <action id="com.nancheung.legado-reader.action.showBookInfo" class="com.nancheung.plugins.jetbrains.legadoreader.action.ShowBookInfoAction"
                     text="当前阅读信息" icon="/icons/showBookInfo.svg"/>
+        </group>
+
+        <!-- 从书架移除：工具栏与书架右键菜单共用 -->
+        <action id="com.nancheung.legado-reader.action.deleteBook"
+                class="com.nancheung.plugins.jetbrains.legadoreader.action.DeleteBookAction"
+                text="从书架移除" description="从阅读服务端书架中移除选中的书籍"/>
+
+        <action id="com.nancheung.legado-reader.action.openSearchBook"
+                class="com.nancheung.plugins.jetbrains.legadoreader.action.OpenSearchBookAction"
+                text="在线搜书" description="通过阅读服务端搜索并加入书籍" icon="/icons/searchBook.svg"/>
+
+        <group id="com.nancheung.legado-reader.bar.bookshelfToolbar">
+            <action id="com.nancheung.legado-reader.action.refreshBookshelf"
+                    class="com.nancheung.plugins.jetbrains.legadoreader.action.RefreshBookshelfAction"
+                    text="刷新书架" description="重新拉取书架列表" icon="/icons/refresh.svg"/>
+            <separator/>
+            <action id="com.nancheung.legado-reader.action.toggleBookshelfView"
+                    class="com.nancheung.plugins.jetbrains.legadoreader.action.ToggleBookshelfViewAction"
+                    text="切换视图" description="在列表与卡片视图之间切换" icon="/icons/viewMode.svg"/>
+            <separator/>
+            <reference id="com.nancheung.legado-reader.action.openSearchBook"/>
+            <separator/>
+            <reference id="com.nancheung.legado-reader.action.deleteBook"/>
+        </group>
+
+        <!-- 书架右键菜单 -->
+        <group id="com.nancheung.legado-reader.popup.bookshelf">
+            <reference id="com.nancheung.legado-reader.action.deleteBook"/>
+        </group>
+
+        <!-- 正文右键菜单：书签与笔记 -->
+        <group id="com.nancheung.legado-reader.popup.textBody">
+            <action id="com.nancheung.legado-reader.action.addBookmark"
+                    class="com.nancheung.plugins.jetbrains.legadoreader.action.AddBookmarkAction"
+                    text="添加书签" description="在当前位置添加书签"/>
+            <action id="com.nancheung.legado-reader.action.addNote"
+                    class="com.nancheung.plugins.jetbrains.legadoreader.action.AddNoteAction"
+                    text="添加笔记" description="以选中文本为初值添加笔记"/>
         </group>
 
     </actions>

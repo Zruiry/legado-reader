@@ -19,7 +19,7 @@ public class NextPageAction extends AnAction {
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
-        CommandBus.getInstance().dispatchAsync(Command.of(CommandType.NEXT_PAGE));
+        CommandBus.getInstance().dispatchAsync(Command.of(e.getProject(), CommandType.NEXT_PAGE));
         log.debug("翻到下一页");
     }
 

@@ -482,6 +482,13 @@ CommandBus.getInstance().dispatch(Command.of(CommandType.NEXT_CHAPTER));
 - 可通过设置启用详细日志：`PluginSettingsStorage.getInstance().getState().enableErrorLog`
 - 使用 Lombok 的 `@Slf4j` 注解简化日志记录
 
+**日志级别约定（重要）**：
+
+- 运行期失败路径**禁止使用 `log.error` / `LOG.error`**：平台会收集 ERROR 级日志并弹出「IDE Fatal Errors」上报窗口，把插件的网络/业务失败当成 IDE 缺陷反馈给 JetBrains。
+- 连接失败、超时、服务端错误、UI 事件处理失败、调度任务失败等预期内失败统一用 `log.warn`（堆栈仍写入 `idea.log`，便于排查）。
+- 面向用户的报错只显示在插件界面：正文错误卡片 `TextBodyPanel.showError`、书架错误卡片 `BookshelfPanel`、地址栏提示。
+- `enableErrorLog` 只控制是否输出详细堆栈，不影响错误在界面上的展示。
+
 ### 11. 数据持久化
 
 - 使用 `PersistentStateComponent` 接口进行 XML 持久化
@@ -494,3 +501,13 @@ CommandBus.getInstance().dispatch(Command.of(CommandType.NEXT_CHAPTER));
 - 依赖版本统一在 `gradle/libs.versions.toml` 中管理
 - 使用 Version Catalog：`libs.jackson`, `libs.hutool` 等
 - Lombok 插件已集成，可使用 `@Data`, `@Slf4j`, `@RequiredArgsConstructor` 等注解
+
+### 13. 多窗口阅读进度同步
+
+- 开关：设置 → 阅读 → 「多窗口阅读进度同步」，字段 `PluginSettingsStorage.State.enableWindowSync`（默认关闭），判定统一走 `PluginSettingsStorage.windowSyncEnabled(state)`。
+- 阅读会话仍是 Application 级的全局会话，章节切换本来就跨窗口共享；开启同步后额外同步**页内位置**：
+  - `MainPanelEventHandler.handlePaginationEvent` 不再按窗口过滤 `PAGE_CHANGED`，跟随方用字符偏移在自己分页结果中 `goToOffset` 再定位光标。
+  - `EditorLineReaderService.onPaginationEvent` 同步把所有窗口的行内分页移动到相同偏移并重绘。
+  - `ReadingStatusBarWidget` 在多窗口同步开启时也响应其他窗口的翻页事件刷新页码。
+- 新建 `MainReaderPanel` 时走 `initialLoad()` → `MainPanelEventHandler.restoreCurrentSession()`：开启同步则直接渲染当前会话，否则显示书架。
+- **跨窗口只能用字符偏移定位**，页码依赖窗口宽度不可复用；跟随方不回发事件，避免多窗口互相触发。

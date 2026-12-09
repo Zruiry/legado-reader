@@ -53,7 +53,13 @@ public class SettingsConfigurable implements SearchableConfigurable {
 
     @Override
     public boolean isModified() {
-        return viewModel != null && viewModel.isModified();
+        if (viewModel == null) {
+            return false;
+        }
+
+        // 快捷键改动独立于插件设置状态，需单独计入
+        return viewModel.isModified()
+                || (settingsPanel != null && settingsPanel.getShortcutPanel().isModified());
     }
 
     @Override
@@ -76,6 +82,11 @@ public class SettingsConfigurable implements SearchableConfigurable {
         // 保存到存储
         viewModel.saveToStorage();
 
+        // 快捷键写入 keymap（独立于插件设置，失败不回滚已保存的设置）
+        if (settingsPanel != null) {
+            settingsPanel.getShortcutPanel().applyChanges();
+        }
+
         // 发布变更事件
         publishSettingsChangedEvent();
     }
@@ -85,6 +96,7 @@ public class SettingsConfigurable implements SearchableConfigurable {
         if (viewModel != null && settingsPanel != null) {
             viewModel.loadFromStorage();
             settingsPanel.refresh();
+            settingsPanel.getShortcutPanel().reset();
         }
     }
 

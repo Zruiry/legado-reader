@@ -57,14 +57,14 @@ public final class EditorLineSchedulerService implements Disposable {
                     try {
                         command.run();
                     } catch (Exception e) {
-                        LOG.error("调度任务执行失败", e);
+                        LOG.warn("调度任务执行失败", e);
                     }
                 }, delay, unit);
             } else {
                 LOG.warn("线程池已关闭，无法调度新任务");
             }
         } catch (Exception e) {
-            LOG.error("调度任务失败", e);
+            LOG.warn("调度任务失败", e);
         }
     }
 
@@ -82,7 +82,7 @@ public final class EditorLineSchedulerService implements Disposable {
             }
             LOG.info("EditorLineSchedulerService 已关闭");
         } catch (InterruptedException e) {
-            LOG.error("关闭线程池时被中断", e);
+            LOG.warn("关闭线程池时被中断", e);
             scheduler.shutdownNow();
             Thread.currentThread().interrupt();
         }

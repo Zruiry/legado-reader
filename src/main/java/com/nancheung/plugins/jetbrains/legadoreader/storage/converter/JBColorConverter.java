@@ -25,7 +25,7 @@ public class JBColorConverter extends Converter<JBColor> {
             int rgb = Integer.parseInt(value);
             return new JBColor(rgb, rgb);
         } catch (NumberFormatException e) {
-            log.error("rgb值[{}]转换为 JBColor失败，", value, e);
+            log.warn("rgb值[{}]转换为 JBColor失败，", value, e);
             return null;
         }
     }

@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.event;
 
+import com.intellij.openapi.project.Project;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookChapterDTO;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookDTO;
 import org.jetbrains.annotations.Nullable;
@@ -9,16 +10,19 @@ import java.util.UUID;
 /**
  * 阅读内容事件（不可变）
  * 章节加载相关事件
+ * <p>
+ * 内容为多窗口共享，窗口收到事件后需按自身宽度重新排版，因此事件携带来源窗口仅作溯源之用
  *
  * @param eventId         事件唯一 ID
  * @param timestamp       事件时间戳
  * @param commandId       关联的指令 ID
+ * @param project         发起操作的窗口（可能为 null）
  * @param type            阅读事件类型
  * @param direction       章节切换方向
  * @param book            书籍信息
  * @param chapter         章节信息
  * @param content         章节内容（可能为 null）
- * @param chapterPosition 章节内光标位置
+ * @param chapterPosition 章节内字符偏移
  * @param error           错误信息（可能为 null）
  * @author NanCheung
  */
@@ -26,6 +30,7 @@ public record ReadingEvent(
         String eventId,
         long timestamp,
         @Nullable String commandId,
+        @Nullable Project project,
         ReadingEventType type,
         Direction direction,
         @Nullable BookDTO book,
@@ -83,11 +88,13 @@ public record ReadingEvent(
     /**
      * 创建"开始加载章节"事件
      */
-    public static ReadingEvent chapterLoading(@Nullable String commandId, BookDTO book, BookChapterDTO chapter, Direction direction) {
+    public static ReadingEvent chapterLoading(@Nullable Project project, @Nullable String commandId,
+                                              BookDTO book, BookChapterDTO chapter, Direction direction) {
         return new ReadingEvent(
                 UUID.randomUUID().toString(),
                 System.currentTimeMillis(),
                 commandId,
+                project,
                 ReadingEventType.CHAPTER_LOADING,
                 direction,
                 book,
@@ -101,17 +108,14 @@ public record ReadingEvent(
     /**
      * 创建"章节加载成功"事件
      */
-    public static ReadingEvent chapterLoaded(
-            @Nullable String commandId,
-            BookDTO book,
-            BookChapterDTO chapter,
-            String content,
-            int chapterPosition,
-            Direction direction) {
+    public static ReadingEvent chapterLoaded(@Nullable Project project, @Nullable String commandId,
+                                             BookDTO book, BookChapterDTO chapter, String content,
+                                             int chapterPosition, Direction direction) {
         return new ReadingEvent(
                 UUID.randomUUID().toString(),
                 System.currentTimeMillis(),
                 commandId,
+                project,
                 ReadingEventType.CHAPTER_LOADED,
                 direction,
                 book,
@@ -125,16 +129,14 @@ public record ReadingEvent(
     /**
      * 创建"章节加载失败"事件
      */
-    public static ReadingEvent chapterLoadFailed(
-            @Nullable String commandId,
-            BookDTO book,
-            BookChapterDTO chapter,
-            Throwable error,
-            Direction direction) {
+    public static ReadingEvent chapterLoadFailed(@Nullable Project project, @Nullable String commandId,
+                                                 BookDTO book, BookChapterDTO chapter, Throwable error,
+                                                 Direction direction) {
         return new ReadingEvent(
                 UUID.randomUUID().toString(),
                 System.currentTimeMillis(),
                 commandId,
+                project,
                 ReadingEventType.CHAPTER_LOAD_FAILED,
                 direction,
                 book,
@@ -148,11 +150,12 @@ public record ReadingEvent(
     /**
      * 创建"会话结束"事件（返回书架）
      */
-    public static ReadingEvent sessionEnded(@Nullable String commandId) {
+    public static ReadingEvent sessionEnded(@Nullable Project project, @Nullable String commandId) {
         return new ReadingEvent(
                 UUID.randomUUID().toString(),
                 System.currentTimeMillis(),
                 commandId,
+                project,
                 ReadingEventType.SESSION_ENDED,
                 Direction.JUMP,
                 null,

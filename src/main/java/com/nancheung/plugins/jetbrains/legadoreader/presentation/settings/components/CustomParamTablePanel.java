@@ -81,6 +81,7 @@ public final class CustomParamTablePanel extends JBPanel<CustomParamTablePanel> 
         add(createToolbarDecorator(), BorderLayout.CENTER);
     }
 
+    @SuppressWarnings("unchecked")
     private ListTableModel<MutableParamEntry> createTableModel() {
         ColumnInfo<MutableParamEntry, String>[] columns = new ColumnInfo[]{
             createNameColumn(),

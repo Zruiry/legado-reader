@@ -2,6 +2,7 @@ package com.nancheung.plugins.jetbrains.legadoreader.event;
 
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
+import com.intellij.util.concurrency.AppExecutorUtil;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.CompletableFuture;
@@ -45,6 +46,6 @@ public final class EventPublisher {
      * @param event 事件对象
      */
     public void publishAsync(ReaderEvent event) {
-        CompletableFuture.runAsync(() -> publish(event));
+        CompletableFuture.runAsync(() -> publish(event), AppExecutorUtil.getAppExecutorService());
     }
 }

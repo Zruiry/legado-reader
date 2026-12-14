@@ -235,6 +235,8 @@ API 端点定义在 `AddressEnum` 中：
 | 上一页 | `Ctrl + 滚轮向上` | `PREVIOUS_PAGE` | 页内翻页，不跨章节 |
 | 显示/隐藏 | `鼠标中键双击` | `TOGGLE_READING_MODE` | 切换行内阅读模式的显示状态 |
 
+**开启行内阅读时自动开书**：`ToggleReadingModeHandler` 在开关切换为「开启」且当前没有阅读会话时，异步请求 `/getBookshelf` 并 `SELECT_BOOK` 书架第一本（顺序即服务端返回顺序），章节用 `durChapterIndex`（缺失时第 1 章）。已在阅读时只显示/隐藏当前章节，不换书；取书架失败只写 `log.warn`，开关本身照样生效。
+
 ### 6. 阅读进度同步
 
 每次章节加载成功时，Handler 会：

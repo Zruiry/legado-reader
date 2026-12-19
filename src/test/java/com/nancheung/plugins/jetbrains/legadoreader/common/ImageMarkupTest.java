@@ -2,10 +2,12 @@ package com.nancheung.plugins.jetbrains.legadoreader.common;
 
 import org.junit.Test;
 
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -48,6 +50,38 @@ public class ImageMarkupTest {
         String content = "前%s后".formatted(svgIconTag("99+", true));
 
         assertEquals("前后", ImageMarkup.sanitizeForReading(content, false));
+    }
+
+    @Test
+    public void sanitizeHandlesUrlEncodedSvgDataUri() {
+        String svg = "<svg viewBox='0 0 100 100'><text x='10' y='50'>7</text></svg>";
+        String encoded = URLEncoder.encode(svg, StandardCharsets.UTF_8);
+        String content = "前<img src=\"data:image/svg+xml;charset=utf-8," + encoded + "\">后";
+
+        assertEquals("前[7]后", ImageMarkup.sanitizeForReading(content, true));
+        assertEquals("前后", ImageMarkup.sanitizeForReading(content, false));
+    }
+
+    @Test
+    public void detectsInlineDataUri() {
+        assertTrue(ImageMarkup.isInlineDataUri("data:image/svg+xml;base64,xxx"));
+        assertTrue(ImageMarkup.isInlineDataUri("DATA:image/png;base64,xxx"));
+        assertFalse(ImageMarkup.isInlineDataUri("https://example.com/a.jpg"));
+        assertFalse(ImageMarkup.isInlineDataUri(null));
+    }
+
+    @Test
+    public void toLocatorTextCompressesEveryImageMarkupToOneChar() {
+        String placeholder = String.valueOf(ImageMarkup.LOCATOR_PLACEHOLDER_CHAR);
+        String content = "前"
+                + svgIconTag("4", false)
+                + "<img src=\"https://a.com/1.jpg\">"
+                + "[img]https://a.com/2.jpg[/img]"
+                + "后";
+
+        assertEquals("前" + placeholder.repeat(3) + "后", ImageMarkup.toLocatorText(content));
+        assertNull(ImageMarkup.toLocatorText(null));
+        assertEquals("", ImageMarkup.toLocatorText(""));
     }
 
     @Test

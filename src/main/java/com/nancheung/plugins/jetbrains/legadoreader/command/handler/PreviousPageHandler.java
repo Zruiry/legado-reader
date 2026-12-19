@@ -7,8 +7,10 @@ import com.nancheung.plugins.jetbrains.legadoreader.command.CommandType;
 import com.nancheung.plugins.jetbrains.legadoreader.command.payload.CommandPayload;
 import com.nancheung.plugins.jetbrains.legadoreader.event.EventPublisher;
 import com.nancheung.plugins.jetbrains.legadoreader.event.PaginationEvent;
+import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.service.IPaginationManager;
 import com.nancheung.plugins.jetbrains.legadoreader.service.PaginationManager;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingProgressSyncService;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -52,6 +54,9 @@ public class PreviousPageHandler implements CommandHandler<CommandPayload> {
             IPaginationManager.PageData prevPage = paginationManager.previousPage();
 
             if (prevPage != null) {
+                // 更新共享阅读位置并防抖同步到阅读服务，行内模式与后台面板共用同一位置
+                ReadingSessionManager.getInstance().setCaretOffset(prevPage.startOffset());
+                ReadingProgressSyncService.getInstance().scheduleSync();
                 publisher.publish(PaginationEvent.pageChanged(
                         project,
                         prevPage.pageIndex() + 1,

@@ -1,5 +1,6 @@
 package com.nancheung.plugins.jetbrains.legadoreader.common;
 
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.regex.Matcher;
@@ -123,27 +124,58 @@ public final class ImageMarkup {
      * 解出内联 SVG 里的可见文本
      * <p>
      * 源站的标记形如 {@code src="data:image/svg+xml;base64,xxx,{"click":...}"}，
-     * 因此 base64 之后可能紧跟一段元数据，需要按逗号截断
+     * 因此 base64 之后可能紧跟一段元数据，需要按逗号截断；
+     * 也兼容 URL 编码/明文的 data URI 写法
      */
     private static String svgVisibleText(String dataUri) {
-        int marker = dataUri.indexOf(BASE64_MARKER);
-        if (marker < 0) {
-            return "";
-        }
-
-        String base64 = dataUri.substring(marker + BASE64_MARKER.length());
-        int comma = base64.indexOf(',');
-        if (comma >= 0) {
-            base64 = base64.substring(0, comma);
-        }
-
-        String svg = decodeBase64(base64);
+        String svg = decodeSvgData(dataUri);
         if (svg == null) {
             return "";
         }
 
         Matcher text = SVG_TEXT.matcher(svg);
         return text.find() ? text.group(1).replaceAll("\\s+", " ").trim() : "";
+    }
+
+    /**
+     * 解出 data URI 中的 SVG 原文
+     *
+     * @return SVG 文本；无法解析时返回 null
+     */
+    private static String decodeSvgData(String dataUri) {
+        int marker = dataUri.indexOf(BASE64_MARKER);
+        if (marker >= 0) {
+            String base64 = dataUri.substring(marker + BASE64_MARKER.length());
+            int comma = base64.indexOf(',');
+            if (comma >= 0) {
+                base64 = base64.substring(0, comma);
+            }
+            String decoded = decodeBase64(base64);
+            if (decoded != null) {
+                return decoded;
+            }
+        }
+
+        // 非 base64 写法：data:image/svg+xml;charset=utf-8,<svg .../>（可能经过 URL 编码）
+        int comma = dataUri.indexOf(',');
+        if (comma < 0) {
+            return null;
+        }
+        String payload = dataUri.substring(comma + 1);
+        try {
+            return URLDecoder.decode(payload, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return payload;
+        }
+    }
+
+    /**
+     * 判断图片地址是否为内联 data URI（如段评 SVG 图标）
+     * <p>
+     * 这类地址没有可请求的远端资源，不应再交给服务端下载
+     */
+    public static boolean isInlineDataUri(String url) {
+        return url != null && url.regionMatches(true, 0, "data:", 0, "data:".length());
     }
 
     private static String decodeBase64(String base64) {
@@ -171,6 +203,27 @@ public final class ImageMarkup {
             return text;
         }
         return PATTERN.matcher(text).replaceAll(REPLACEMENT);
+    }
+
+    /**
+     * 阅读 APP 定位文本中的图片占位字符（对象替换字符），每个图片标记占 1 个字符
+     */
+    public static final char LOCATOR_PLACEHOLDER_CHAR = '\uFFFC';
+
+    /**
+     * 把正文压缩成与阅读 APP 净化正文等价的「定位文本」用于进度换算
+     * <p>
+     * 阅读 APP 的 durChapterPos 基于它净化后的正文，图片（含内联 SVG 段评）在排版中只占 1 个字符；
+     * 必须先把超长的图片标记压缩，否则原文偏移会被 base64 撑大，导致 APP 定位到章节末尾。
+     *
+     * @param content 正文
+     * @return 图片标记替换为单字符占位后的正文；入参为 null 时返回 null
+     */
+    public static String toLocatorText(String content) {
+        if (content == null || content.isEmpty()) {
+            return content;
+        }
+        return PATTERN.matcher(content).replaceAll(String.valueOf(LOCATOR_PLACEHOLDER_CHAR));
     }
 
     /**

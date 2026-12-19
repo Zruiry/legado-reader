@@ -239,12 +239,17 @@ API 端点定义在 `AddressEnum` 中：
 
 ### 6. 阅读进度同步
 
-每次章节加载成功时，Handler 会：
-1. 发布 `ReadingEvent.loaded()` 事件
-2. UI 订阅者接收事件并显示内容
-3. **异步调用** `ApiUtil.saveBookProgress()` 同步进度到服务器（不等待响应）
+统一走 `ReadingProgressSyncService`（Application 级服务，异步不阻塞）：
 
-进度数据包括：书名、作者、章节索引、章节标题、光标位置、时间戳。
+- **立即同步**（`syncNow()`）：切章、跨章跳转、同章书签跳转后调用。
+- **防抖同步**（`scheduleSync()`）：翻页（`NextPageHandler` / `PreviousPageHandler`）后调用，延迟 1 秒上报最终位置；防抖期间切书/切章会丢弃过期任务。
+- **打开书籍不上报**：`SelectBookHandler` 只读取服务端进度，绝不回写，避免把阅读 APP 的原文偏移覆盖成插件侧偏移。
+- **偏移基准**：`durChapterPos` 以阅读 APP 净化后的正文为基准（替换规则生效、每个图片/段评 SVG 只占 1 个字符）。`ContentPreparer.prepareLocatorText()` 生成等价定位文本（替换规则忽略开关始终应用 + `ImageMarkup.toLocatorText` 把图片标记压成单字符占位 `\uFFFC`），上报前经 `ChapterOffsetMapper.toLocatorOffset()` 按正文片段反查换算；恢复阅读位置时用 `toPreparedOffset()` 反向换算。锚点找不到且长度比例悬殊时退回原偏移，禁止按长度比例把位置放大到章尾。
+- **定位校准**：设置 → 阅读 → 「进度定位校准」，字段 `PluginSettingsStorage.State.progressSyncOffset`（字符，默认 0，范围 -5000~5000），读取统一走 `PluginSettingsStorage.progressSyncOffset(state)`。上报前在原文偏移上叠加该值：正值让 APP 打开时原阅读段落更靠上，负值更靠下，结果限制在原文长度内。
+- **返回书架**：`BackToBookshelfHandler` 调用 `cancelPending()` 丢弃未执行的防抖任务。
+- **正文整理统一入口**：切书、切章、跳转都必须经 `ContentPreparer.prepare()`（替换规则 + `ImageMarkup.sanitizeForReading`），不得只调 `ReplaceRuleService`；否则内联 SVG 段评图标会被当作图片渲染成大图，且分页/进度偏移基准不一致。正文插图渲染只缩小不放大，宽高上限 `TextBodyPanel.MAX_IMAGE_WIDTH_PX` / `MAX_IMAGE_HEIGHT_PX`，内联 `data:` 图片不再请求服务端。
+
+进度数据包括：书名、作者、章节索引、章节标题、章节内字符偏移（原文基准）、时间戳。
 
 ## 依赖版本
 

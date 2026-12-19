@@ -3,6 +3,7 @@ package com.nancheung.plugins.jetbrains.legadoreader.service;
 import com.nancheung.plugins.jetbrains.legadoreader.common.ImageMarkup;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.PluginSettingsStorage;
 import lombok.experimental.UtilityClass;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -37,5 +38,24 @@ public class ContentPreparer {
         boolean keepSegmentComment = PluginSettingsStorage.showBodyImage(
                 PluginSettingsStorage.getInstance().getState());
         return ImageMarkup.sanitizeForReading(purified, keepSegmentComment);
+    }
+
+    /**
+     * 生成与阅读 APP 净化正文等价的「进度定位文本」
+     * <p>
+     * 阅读 APP 保存的 durChapterPos 基于它净化后的正文：替换规则生效，
+     * 每个图片标记（含内联 SVG 段评）在排版中只占 1 个字符。
+     * 上报偏移与恢复阅读位置都以该文本为基准，避免原文里超长 SVG 把位置放大到章尾。
+     *
+     * @param rawContent 服务端原始正文
+     * @return 定位文本；入参为空时返回空串
+     */
+    @NotNull
+    public static String prepareLocatorText(@Nullable String rawContent) {
+        if (rawContent == null || rawContent.isEmpty()) {
+            return "";
+        }
+        String purified = ReplaceRuleService.getInstance().applyRegardlessOfSwitch(rawContent);
+        return ImageMarkup.toLocatorText(purified);
     }
 }

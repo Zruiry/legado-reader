@@ -81,6 +81,7 @@ public class SettingsPanel {
     private JBCheckBox enableBodyImageCheckBox;
     private JBCheckBox enableReplaceRuleCheckBox;
     private JBCheckBox enableWindowSyncCheckBox;
+    private JSpinner progressSyncOffsetSpinner;
 
     // ==================== 阅读界面设置组件 ====================
     private ColorPanel fontColorButton;
@@ -324,6 +325,7 @@ public class SettingsPanel {
         enableInLineModelCheckBox.setSelected(viewModel.isEnableInLineMode());
         inlineCharsPerLineSpinner.setValue(viewModel.getInlineCharsPerLine());
         enableReplaceRuleCheckBox.setSelected(viewModel.isEnableReplaceRule());
+        progressSyncOffsetSpinner.setValue(viewModel.getProgressSyncOffset());
 
         updateBackgroundEnabled();
         updateFontPreview();
@@ -366,6 +368,15 @@ public class SettingsPanel {
         enableWindowSyncCheckBox = new JBCheckBox("多窗口阅读进度同步");
         enableWindowSyncCheckBox.setToolTipText(
                 "开启后翻页与阅读位置在多个 IDE 窗口间同步，新打开的阅读窗口直接回到当前章节与位置");
+
+        progressSyncOffsetSpinner = createSpinner(
+                PluginSettingsStorage.DEFAULT_PROGRESS_SYNC_OFFSET,
+                PluginSettingsStorage.MIN_PROGRESS_SYNC_OFFSET,
+                PluginSettingsStorage.MAX_PROGRESS_SYNC_OFFSET,
+                PluginSettingsStorage.PROGRESS_SYNC_OFFSET_STEP,
+                "0");
+        progressSyncOffsetSpinner.setToolTipText(
+                "微调同步给阅读 APP 的定位字符偏移：正值让 APP 打开时原阅读段落更靠上，负值更靠下");
     }
 
     private void createRuleComponents() {
@@ -547,6 +558,8 @@ public class SettingsPanel {
                 .addLabeledComponent(new JBLabel("行内每行字数:"),
                         row(inlineCharsPerLineSpinner, grayHint("(默认 30)")), false)
                 .addComponent(enableWindowSyncCheckBox, JBUI.scale(5))
+                .addLabeledComponent(new JBLabel("进度定位校准:"),
+                        row(progressSyncOffsetSpinner, grayHint("字符(正值靠上 / 负值靠下)")), false)
                 .addLabeledComponent(new JBLabel("阅读时长:"),
                         row(statsLabel, refreshStatsButton, resetStatsButton), false)
                 .getPanel();
@@ -672,6 +685,10 @@ public class SettingsPanel {
 
         inlineCharsPerLineSpinner.addChangeListener(e ->
                 viewModel.setInlineCharsPerLine((int) inlineCharsPerLineSpinner.getValue())
+        );
+
+        progressSyncOffsetSpinner.addChangeListener(e ->
+                viewModel.setProgressSyncOffset((int) progressSyncOffsetSpinner.getValue())
         );
 
         hideChapterTitleCheckBox.addActionListener(e -> {

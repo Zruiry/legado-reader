@@ -8,6 +8,7 @@ import com.nancheung.plugins.jetbrains.legadoreader.event.EventPublisher;
 import com.nancheung.plugins.jetbrains.legadoreader.event.ReadingEvent;
 import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.service.PaginationManager;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingProgressSyncService;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingSessionStateMachine;
 import com.nancheung.plugins.jetbrains.legadoreader.service.TrialReadService;
 import lombok.extern.slf4j.Slf4j;
@@ -37,7 +38,8 @@ public class BackToBookshelfHandler implements CommandHandler<CommandPayload> {
         // 1. 发布会话结束事件（全窗口响应，各窗口自行切回书架）
         publisher.publish(ReadingEvent.sessionEnded(command.project(), command.id()));
 
-        // 2. 清空阅读会话
+        // 2. 清空阅读会话，并丢弃尚未执行的进度同步任务
+        ReadingProgressSyncService.getInstance().cancelPending();
         sessionManager.clear();
 
         // 3. 清空发起窗口的分页数据

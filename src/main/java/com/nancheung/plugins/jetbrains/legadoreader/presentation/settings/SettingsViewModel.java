@@ -42,6 +42,7 @@ public final class SettingsViewModel {
     private int inlineCharsPerLine;
     private boolean enableReplaceRule;
     private boolean enableWindowSync;
+    private int progressSyncOffset;
     private final List<CustomParamEntry> customParams = new ArrayList<>();
 
     // 验证器
@@ -76,6 +77,7 @@ public final class SettingsViewModel {
         this.inlineCharsPerLine = PluginSettingsStorage.inlineCharsPerLine(state);
         this.enableReplaceRule = Boolean.TRUE.equals(state.enableReplaceRule);
         this.enableWindowSync = PluginSettingsStorage.windowSyncEnabled(state);
+        this.progressSyncOffset = PluginSettingsStorage.progressSyncOffset(state);
 
         // 深拷贝参数列表
         this.customParams.clear();
@@ -107,6 +109,7 @@ public final class SettingsViewModel {
         state.inlineCharsPerLine = inlineCharsPerLine;
         state.enableReplaceRule = enableReplaceRule;
         state.enableWindowSync = enableWindowSync;
+        state.progressSyncOffset = progressSyncOffset;
 
         state.apiCustomParams = customParams.stream()
                 .map(e -> new PluginSettingsStorage.CustomParam(e.name(), e.value()))
@@ -144,6 +147,7 @@ public final class SettingsViewModel {
                 || inlineCharsPerLine != PluginSettingsStorage.inlineCharsPerLine(state)
                 || enableReplaceRule != Boolean.TRUE.equals(state.enableReplaceRule)
                 || enableWindowSync != PluginSettingsStorage.windowSyncEnabled(state)
+                || progressSyncOffset != PluginSettingsStorage.progressSyncOffset(state)
                 || !customParamsEquals(state.apiCustomParams);
     }
 
@@ -211,6 +215,7 @@ public final class SettingsViewModel {
         this.enableInLineMode = Boolean.TRUE.equals(defaults.enableShowBodyInLine);
         this.inlineCharsPerLine = PluginSettingsStorage.inlineCharsPerLine(defaults);
         this.enableReplaceRule = Boolean.TRUE.equals(defaults.enableReplaceRule);
+        this.progressSyncOffset = PluginSettingsStorage.progressSyncOffset(defaults);
         this.enableWindowSync = PluginSettingsStorage.windowSyncEnabled(defaults);
     }
 }

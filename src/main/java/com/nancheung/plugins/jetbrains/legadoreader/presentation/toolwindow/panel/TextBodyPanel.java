@@ -75,6 +75,11 @@ public class TextBodyPanel extends JBPanel<TextBodyPanel> {
     private static final int MAX_IMAGE_WIDTH_PX = 320;
 
     /**
+     * 插图显示高度上限，避免纵向大图占满整屏
+     */
+    private static final int MAX_IMAGE_HEIGHT_PX = 240;
+
+    /**
      * 已插入图片在文档中的位置，用于偏移换算补偿
      */
     private final List<Integer> imageOffsets = new ArrayList<>();
@@ -356,7 +361,9 @@ public class TextBodyPanel extends JBPanel<TextBodyPanel> {
             int position = document.getLength() - 1;
 
             if (!showImages || imageUrl == null || imageUrl.isBlank()
-                    || bookUrl == null || bookUrl.isBlank()) {
+                    || bookUrl == null || bookUrl.isBlank()
+                    || ImageMarkup.isInlineDataUri(imageUrl)) {
+                // 内联 data URI（如段评图标）应已由 ContentPreparer 整理为行内文本，这里不再请求服务端
                 log.debug("跳过插图加载: showImages={}, imageUrl={}, bookUrl={}", showImages, imageUrl, bookUrl);
                 return;
             }
@@ -394,23 +401,38 @@ public class TextBodyPanel extends JBPanel<TextBodyPanel> {
     }
 
     /**
-     * 按上限等比缩放插图
-     * 原图小于上限时保持原始尺寸，不做放大
+     * 按宽高上限等比缩放插图
+     * 只缩小不放大：原图小于上限时保持原始尺寸，避免小图标被放大成大图
      */
     private ImageIcon scaleIcon(BufferedImage image) {
-        if (image.getWidth() <= 0 || image.getHeight() <= 0) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        if (width <= 0 || height <= 0) {
             return new ImageIcon(image);
         }
 
         IPaginationManager.PaginationContext context = createPaginationContext();
         int panelWidth = context == null ? MAX_IMAGE_WIDTH_PX : context.maxWidth();
-        int available = Math.min(image.getWidth(), Math.min(panelWidth, JBUI.scale(MAX_IMAGE_WIDTH_PX)));
-        if (available <= 0) {
+        int maxWidth = Math.min(panelWidth, JBUI.scale(MAX_IMAGE_WIDTH_PX));
+        int maxHeight = JBUI.scale(MAX_IMAGE_HEIGHT_PX);
+        if (maxWidth <= 0 || maxHeight <= 0) {
             return new ImageIcon(image);
         }
 
-        int height = Math.max(1, image.getHeight() * available / image.getWidth());
-        return new ImageIcon(image.getScaledInstance(available, height, Image.SCALE_SMOOTH));
+        double scale = 1.0;
+        if (width > maxWidth) {
+            scale = Math.min(scale, (double) maxWidth / width);
+        }
+        if (height > maxHeight) {
+            scale = Math.min(scale, (double) maxHeight / height);
+        }
+        if (scale >= 1.0) {
+            return new ImageIcon(image);
+        }
+
+        int scaledWidth = Math.max(1, (int) Math.round(width * scale));
+        int scaledHeight = Math.max(1, (int) Math.round(height * scale));
+        return new ImageIcon(image.getScaledInstance(scaledWidth, scaledHeight, Image.SCALE_SMOOTH));
     }
 
     /**

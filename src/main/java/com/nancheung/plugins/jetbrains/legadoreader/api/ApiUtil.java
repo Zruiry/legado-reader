@@ -8,7 +8,6 @@ import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookDTO;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.BookProgressDTO;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.R;
 import com.nancheung.plugins.jetbrains.legadoreader.api.dto.ReplaceRuleDTO;
-import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManager;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ApiCapabilityService;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.AddressHistoryStorage;
 import lombok.experimental.UtilityClass;
@@ -115,18 +114,21 @@ public class ApiUtil {
 
     /**
      * 保存阅读进度
+     *
+     * @param book          书籍（提供书名、作者与书址）
+     * @param index         章节索引
+     * @param title         章节标题
+     * @param durChapterPos 章节内字符偏移（以服务端原始正文为基准）
      */
-    public void saveBookProgress(@NotNull String author, @NotNull String name, int index, @Nullable String title, int durChapterPos) {
-        BookDTO book = ReadingSessionManager.getInstance().getCurrentBook();
-
+    public void saveBookProgress(@NotNull BookDTO book, int index, @Nullable String title, int durChapterPos) {
         BookProgressDTO bookProgressDTO = BookProgressDTO.builder()
-                .author(author)
-                .name(name)
+                .author(book.getAuthor())
+                .name(book.getName())
                 .durChapterIndex(index)
                 .durChapterTitle(title)
                 .durChapterTime(System.currentTimeMillis())
                 .durChapterPos(durChapterPos)
-                .url(book != null ? book.getBookUrl() : null)
+                .url(book.getBookUrl())
                 .index(index)
                 .build();
 

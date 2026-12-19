@@ -13,8 +13,9 @@ import com.nancheung.plugins.jetbrains.legadoreader.manager.ReadingSessionManage
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSession;
 import com.nancheung.plugins.jetbrains.legadoreader.model.ReadingSessionState;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ChapterCacheService;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ContentPreparer;
+import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingProgressSyncService;
 import com.nancheung.plugins.jetbrains.legadoreader.service.ReadingSessionStateMachine;
-import com.nancheung.plugins.jetbrains.legadoreader.service.ReplaceRuleService;
 import com.nancheung.plugins.jetbrains.legadoreader.storage.PluginSettingsStorage;
 import lombok.extern.slf4j.Slf4j;
 
@@ -89,10 +90,10 @@ public class NextChapterHandler implements CommandHandler<CommandPayload> {
         CompletableFuture.runAsync(() -> {
             try {
                 BookChapterDTO chapter = chapters.get(nextIndex);
-                // 缓存保留原文，净化在渲染前进行，规则变更可即时生效
-                String content = ReplaceRuleService.getInstance().apply(
-                        ChapterCacheService.getInstance()
-                                .getOrLoad(book.getBookUrl(), nextIndex, ApiUtil::getBookContent));
+                // 缓存保留原文，净化与图片标记整理统一走 ContentPreparer，规则变更可即时生效
+                String rawContent = ChapterCacheService.getInstance()
+                        .getOrLoad(book.getBookUrl(), nextIndex, ApiUtil::getBookContent);
+                String content = ContentPreparer.prepare(rawContent);
 
                 // 7.1 更新会话
                 sessionManager.nextChapter();
@@ -114,10 +115,10 @@ public class NextChapterHandler implements CommandHandler<CommandPayload> {
 
                 log.info("切换到下一章成功：{}", chapter.getTitle());
 
-                // 7.4 预取后续章节并异步同步进度
+                // 7.4 预取后续章节并同步进度（新章节从头开始，偏移 0）
                 ChapterCacheService.getInstance()
                         .prefetch(book.getBookUrl(), nextIndex + 1, chapters.size(), ApiUtil::getBookContent);
-                syncProgressAsync(book, nextIndex, chapter.getTitle(), 0);
+                ReadingProgressSyncService.getInstance().syncNow(0);
 
             } catch (Exception e) {
                 // 失败处理：回滚状态
@@ -137,21 +138,6 @@ public class NextChapterHandler implements CommandHandler<CommandPayload> {
                     // 使用 warn 级：error 级会被平台当作插件缺陷上报给 JetBrains
                     log.warn("切换到下一章失败", e);
                 }
-            }
-        }, AppExecutorUtil.getAppExecutorService());
-    }
-
-    /**
-     * 异步同步阅读进度到服务器
-     */
-    private void syncProgressAsync(BookDTO book, int chapterIndex, String chapterTitle, int position) {
-        CompletableFuture.runAsync(() -> {
-            try {
-                ApiUtil.saveBookProgress(book.getAuthor(), book.getName(), chapterIndex, chapterTitle, position);
-                log.debug("同步阅读进度成功：{} - {}", book.getName(), chapterTitle);
-            } catch (Exception e) {
-                log.warn("同步阅读进度失败", e);
-                // 忽略同步失败，不影响阅读体验
             }
         }, AppExecutorUtil.getAppExecutorService());
     }

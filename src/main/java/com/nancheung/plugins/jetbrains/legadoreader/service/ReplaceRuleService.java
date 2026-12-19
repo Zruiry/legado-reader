@@ -100,6 +100,23 @@ public final class ReplaceRuleService {
             return text;
         }
 
+        return applyRules(text);
+    }
+
+    /**
+     * 按规则净化正文，不受「启用替换规则」开关影响
+     * <p>
+     * 用于生成与阅读 APP 对齐的进度定位文本：阅读 APP 侧始终应用自己的替换规则
+     */
+    @NotNull
+    public String applyRegardlessOfSwitch(@Nullable String text) {
+        if (text == null || text.isEmpty()) {
+            return text == null ? "" : text;
+        }
+        return applyRules(text);
+    }
+
+    private String applyRules(String text) {
         String result = text;
         for (CompiledRule rule : compiledRules) {
             try {
@@ -108,7 +125,6 @@ public final class ReplaceRuleService {
                 log.debug("替换规则执行失败，跳过: {}", rule.name(), e);
             }
         }
-
         return result;
     }
 

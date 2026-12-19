@@ -146,6 +146,14 @@ public final class PluginSettingsStorage implements PersistentStateComponent<Plu
          */
         public Boolean enableWindowSync = false;
 
+        /**
+         * 阅读进度定位校准（字符）
+         * <p>
+         * 上报给阅读服务的 durChapterPos 会加上该值：正值让 APP 打开时原阅读段落更靠上，
+         * 负值更靠下，0 表示不校准
+         */
+        public Integer progressSyncOffset = DEFAULT_PROGRESS_SYNC_OFFSET;
+
         @Override
         public boolean equals(Object o) {
             if (this == o) return true;
@@ -165,7 +173,8 @@ public final class PluginSettingsStorage implements PersistentStateComponent<Plu
                     Objects.equals(enableShowBodyInLine, state.enableShowBodyInLine) &&
                     Objects.equals(inlineCharsPerLine, state.inlineCharsPerLine) &&
                     Objects.equals(enableReplaceRule, state.enableReplaceRule) &&
-                    Objects.equals(enableWindowSync, state.enableWindowSync);
+                    Objects.equals(enableWindowSync, state.enableWindowSync) &&
+                    Objects.equals(progressSyncOffset, state.progressSyncOffset);
         }
 
         @Override
@@ -174,7 +183,7 @@ public final class PluginSettingsStorage implements PersistentStateComponent<Plu
                     textBodyBackgroundColor, textBodyParagraphSpacing, textBodyFirstLineIndent,
                     textBodyAlignment, hideChapterTitle, enableBodyImage,
                     apiCustomParams, enableErrorLog, enableShowBodyInLine, inlineCharsPerLine,
-                    enableReplaceRule, enableWindowSync);
+                    enableReplaceRule, enableWindowSync, progressSyncOffset);
         }
     }
 
@@ -238,6 +247,37 @@ public final class PluginSettingsStorage implements PersistentStateComponent<Plu
             return DEFAULT_INLINE_CHARS_PER_LINE;
         }
         return configured;
+    }
+
+    /**
+     * 进度定位校准的默认值（字符）
+     */
+    public static final int DEFAULT_PROGRESS_SYNC_OFFSET = 0;
+
+    /**
+     * 进度定位校准的可设置范围（字符），覆盖常见一整页的字数
+     */
+    public static final int MIN_PROGRESS_SYNC_OFFSET = -5000;
+
+    public static final int MAX_PROGRESS_SYNC_OFFSET = 5000;
+
+    /**
+     * 进度定位校准的调节步长（字符）
+     */
+    public static final int PROGRESS_SYNC_OFFSET_STEP = 10;
+
+    /**
+     * 取出合法的进度定位校准值，未设置或越界时回退默认值
+     */
+    public static int progressSyncOffset(@Nullable State state) {
+        Integer configured = state == null ? null : state.progressSyncOffset;
+        if (configured == null
+                || configured < MIN_PROGRESS_SYNC_OFFSET
+                || configured > MAX_PROGRESS_SYNC_OFFSET) {
+            return DEFAULT_PROGRESS_SYNC_OFFSET;
+        }
+        return configured;
+
     }
 
     /**
